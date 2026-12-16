@@ -76,17 +76,34 @@ func (c *Certificate) systemVerify(opts *VerifyOptions) (chains [][]*Certificate
 	}
 
 	chain := [][]*Certificate{{}}
-	numCerts := macos.SecTrustGetCertificateCount(trustObj)
-	for i := 0; i < numCerts; i++ {
-		certRef, err := macos.SecTrustGetCertificateAtIndex(trustObj, i)
+	if macos.HasSecTrustCopyCertificateChain() {
+		chainRef, err := macos.SecTrustCopyCertificateChain(trustObj)
 		if err != nil {
 			return nil, err
 		}
-		cert, err := exportCertificate(certRef)
-		if err != nil {
-			return nil, err
+		defer macos.CFRelease(chainRef)
+		for i := 0; i < macos.CFArrayGetCount(chainRef); i++ {
+			certRef := macos.CFArrayGetValueAtIndex(chainRef, i)
+			cert, err := exportCertificate(certRef)
+			if err != nil {
+				return nil, err
+			}
+			chain[0] = append(chain[0], cert)
 		}
-		chain[0] = append(chain[0], cert)
+	} else {
+		// macOS 11.
+		numCerts := macos.SecTrustGetCertificateCount(trustObj)
+		for i := 0; i < numCerts; i++ {
+			certRef, err := macos.SecTrustGetCertificateAtIndex(trustObj, i)
+			if err != nil {
+				return nil, err
+			}
+			cert, err := exportCertificate(certRef)
+			if err != nil {
+				return nil, err
+			}
+			chain[0] = append(chain[0], cert)
+		}
 	}
 
 	if len(chain[0]) == 0 {

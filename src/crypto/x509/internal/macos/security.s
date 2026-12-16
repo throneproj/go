@@ -27,3 +27,5 @@ TEXT ·x509_SecTrustGetCertificateAtIndex_trampoline(SB),NOSPLIT,$0-0
 	JMP x509_SecTrustGetCertificateAtIndex(SB)
 TEXT ·x509_SecCertificateCopyData_trampoline(SB),NOSPLIT,$0-0
 	JMP x509_SecCertificateCopyData(SB)
+TEXT ·x509_dlsym_trampoline(SB),NOSPLIT,$0-0
+	JMP x509_dlsym(SB)

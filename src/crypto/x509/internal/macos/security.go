@@ -10,6 +10,7 @@ import (
 	"errors"
 	"internal/abi"
 	"strconv"
+	"sync"
 	"unsafe"
 )
 
@@ -153,3 +154,32 @@ func SecCertificateCopyData(cert CFRef) ([]byte, error) {
 	return b, nil
 }
 func x509_SecCertificateCopyData_trampoline()
+
+//go:cgo_import_dynamic x509_dlsym dlsym "/usr/lib/libSystem.B.dylib"
+
+func x509_dlsym_trampoline()
+
+// SecTrustCopyCertificateChain is new in macOS 12. A static import would
+// stop dyld from loading the binary on macOS 11, so look it up at run time.
+var secTrustCopyCertificateChain = sync.OnceValue(func() uintptr {
+	const rtldDefault = ^uintptr(1) // (void *)-2
+	const name = "SecTrustCopyCertificateChain\x00"
+	return syscall(abi.FuncPCABI0(x509_dlsym_trampoline), rtldDefault, uintptr(unsafe.Pointer(unsafe.StringData(name))), 0, 0, 0, 0)
+})
+
+// HasSecTrustCopyCertificateChain reports whether SecTrustCopyCertificateChain
+// is available (macOS 12 and later).
+func HasSecTrustCopyCertificateChain() bool {
+	return secTrustCopyCertificateChain() != 0
+}
+
+func SecTrustCopyCertificateChain(trustObj CFRef) (CFRef, error) {
+	var ret uintptr
+	if fn := secTrustCopyCertificateChain(); fn != 0 {
+		ret = syscall(fn, uintptr(trustObj), 0, 0, 0, 0, 0)
+	}
+	if ret == 0 {
+		return 0, OSStatus{"SecTrustCopyCertificateChain", int32(ret)}
+	}
+	return CFRef(ret), nil
+}
