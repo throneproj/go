@@ -137,7 +137,10 @@ var (
 	_LoadLibraryExW,
 	_ stdFunction
 
-	// Use RtlGenRandom to generate cryptographically random data.
+	// Use ProcessPrng to generate cryptographically random data.
+	_ProcessPrng stdFunction
+
+	// Use RtlGenRandom where ProcessPrng is missing (Windows 7).
 	// This approach has been recommended by Microsoft (see issue
 	// 15589 for details).
 	// The RtlGenRandom is not listed in advapi32.dll, instead
@@ -323,12 +326,19 @@ func loadOptionalSyscalls() {
 
 	initSysDirectory()
 
-	var advapi32dll = []byte("advapi32.dll\000")
-	a32 := windowsLoadSystemLib(advapi32dll)
-	if a32 == 0 {
-		throw("advapi32.dll not found")
+	var bcryptprimitivesdll = []byte("bcryptprimitives.dll\000")
+	bcryptPrimitives := windowsLoadSystemLib(bcryptprimitivesdll)
+	if bcryptPrimitives != 0 {
+		_ProcessPrng = windowsFindfunc(bcryptPrimitives, []byte("ProcessPrng\000"))
 	}
-	_RtlGenRandom = windowsFindfunc(a32, []byte("SystemFunction036\000"))
+	if _ProcessPrng == nil {
+		var advapi32dll = []byte("advapi32.dll\000")
+		a32 := windowsLoadSystemLib(advapi32dll)
+		if a32 == 0 {
+			throw("advapi32.dll not found")
+		}
+		_RtlGenRandom = windowsFindfunc(a32, []byte("SystemFunction036\000"))
+	}
 
 	var ntdll = []byte("ntdll.dll\000")
 	n32 := windowsLoadSystemLib(ntdll)
@@ -588,8 +598,12 @@ func osinit() {
 
 //go:nosplit
 func readRandom(r []byte) int {
+	fn := _ProcessPrng
+	if fn == nil {
+		fn = _RtlGenRandom
+	}
 	n := 0
-	if stdcall(_RtlGenRandom, uintptr(unsafe.Pointer(&r[0])), uintptr(len(r)))&0xff != 0 {
+	if stdcall(fn, uintptr(unsafe.Pointer(&r[0])), uintptr(len(r)))&0xff != 0 {
 		n = len(r)
 	}
 	return n
