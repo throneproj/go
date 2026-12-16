@@ -7,6 +7,7 @@ package x509
 import (
 	"bytes"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"syscall"
@@ -129,6 +130,22 @@ func checkChainSSLServerPolicy(c *Certificate, chainCtx *syscall.CertChainContex
 	err = syscall.CertVerifyCertificateChainPolicy(syscall.CERT_CHAIN_POLICY_SSL, chainCtx, para, &status)
 	if err != nil {
 		return err
+	}
+
+	// Windows before 10 never matches an IP address against iPAddress SANs
+	// (go.dev/issue/37176). Check the rest of the policy without the name,
+	// then match the name in Go.
+	if status.Error == syscall.CERT_E_CN_NO_MATCH && net.ParseIP(opts.DNSName) != nil {
+		const SECURITY_FLAG_IGNORE_CERT_CN_INVALID = 0x00001000
+		sslPara.Checks = SECURITY_FLAG_IGNORE_CERT_CN_INVALID
+		status = syscall.CertChainPolicyStatus{}
+		err = syscall.CertVerifyCertificateChainPolicy(syscall.CERT_CHAIN_POLICY_SSL, chainCtx, para, &status)
+		if err != nil {
+			return err
+		}
+		if status.Error == 0 {
+			return c.VerifyHostname(opts.DNSName)
+		}
 	}
 
 	// TODO(mkrautz): use the lChainIndex and lElementIndex fields
